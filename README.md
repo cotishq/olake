@@ -7,6 +7,10 @@
 </h1>
 
 <p align="center">
+    <a href="https://trendshift.io/repositories/21893?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-21893" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/21893" alt="datazip-inc%2Folake-go | Trendshift" width="250" height="55"/></a>
+</p>
+
+<p align="center">
   <strong>OLake Go</strong> is a high-performance, open-source data ingestion engine for replicating databases, S3, and Kafka into
   <strong>Apache Iceberg</strong> (or plain Parquet).
   <br/>
@@ -149,6 +153,20 @@
 
 ---
 
+### 🔄 Query Engine Interoperability
+
+OLake Go ensures that Iceberg tables are correctly readable by any query engine. Different engines support different Iceberg delete formats. OLake Go eliminates this complexity by auto-selecting the right delete format based on your selected target engines (`--target-query-engines`).
+
+#### Delete Format Support
+
+| Delete Format | OLake Go Support |
+|---|---|
+| Equality Deletes | ✅ |
+| Positional Deletes | ✅ |
+| Deletion Vectors | ✅ |
+
+---
+
 ### 🧪 Quickstart (UI + Docker)
 
 OLake UI is a web-based interface for managing OLake Go jobs, sources, destinations and configurations. You can run the entire OLake Go stack (UI, Backend, and all dependencies) using Docker Compose. This is the recommended way to get started.
@@ -230,11 +248,18 @@ Below are other different ways you can run OLake Go:
 
 ### 🧭 Roadmap Highlights
 
-- [x] Oracle Full Load Support
-- [x] Oracle Incremental
-- [x] Filters for Full Load and Incremental
-- [x] Interoperability
-- [x] Iceberg V3 Support
+#### Completed
+
+- [x] Interoperability (Positional & Deletion Vector Writes)
+- [x] ADLS Support
+- [x] Streams v2 
+- [x] GitOps
+
+#### Upcoming
+
+- [ ] Iceberg V3: Geo type, Variant type
+- [ ] Single Message Transform (SMT)
+- [ ] Continuous CDC Mode
 
 ---
 
