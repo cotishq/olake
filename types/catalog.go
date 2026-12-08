@@ -244,7 +244,8 @@ func streamMapByID(streams []*ConfiguredStream) map[string]*ConfiguredStream {
 // 2. SelectedColumns: Retain columns present in both old and new schemas, add NEW columns if sync_new_columns is true
 // 3. SyncMode: Use from oldCatalog if the stream exists in old catalog
 // 4. UpdateType: Keep the previous delete format while the target query engines and destination allow it
-// 5. Everything else: Keep as new catalog
+// 5. Normalization: Keep the previous effective value when it was omitted and the new default would change it
+// 6. Everything else: Keep as new catalog
 func mergeCatalogs(oldCatalog, newCatalog *Catalog, available []UpdateType) *Catalog {
 	if oldCatalog == nil {
 		return newCatalog
@@ -268,6 +269,7 @@ func mergeCatalogs(oldCatalog, newCatalog *Catalog, available []UpdateType) *Cat
 					if oldConfigured != nil {
 						MergeSelectedColumns(&metadata, oldConfigured.Stream, newStream)
 						pinImplicitUpdateType(&metadata, oldConfigured.Stream, newStream)
+						pinImplicitNormalization(&metadata, oldConfigured.Stream, newStream)
 					}
 					mergeUpdateType(&metadata, streamID, available)
 
@@ -328,6 +330,24 @@ func pinImplicitUpdateType(metadata *StreamMetadata, oldStream, newStream *Strea
 	}
 	pinned := string(previous)
 	metadata.UpdateType = &pinned
+}
+
+// pinImplicitNormalization keeps an omitted normalization on the value it resolved to before this
+// discover. An omitted normalization follows default_stream_properties, which discover recomputes,
+// so a changed default would otherwise switch the stream silently on the next sync. Only a value
+// that would change is pinned, so an unchanged stream keeps following its default. An explicit
+// normalization is left alone.
+func pinImplicitNormalization(metadata *StreamMetadata, oldStream, newStream *Stream) {
+	if metadata.Normalization != nil {
+		return
+	}
+	previous := (&ConfiguredStream{Stream: oldStream, StreamMetadata: *metadata}).NormalizationEnabled()
+	current := (&ConfiguredStream{Stream: newStream, StreamMetadata: *metadata}).NormalizationEnabled()
+	if previous == current {
+		return
+	}
+	pinned := previous
+	metadata.Normalization = &pinned
 }
 
 // mergeUpdateType keeps a previously configured delete format only while it is still in
