@@ -42,7 +42,7 @@ func azureParquetPrefix(destDB, table string) string {
 }
 
 // testAzureBlob tests the parquet sync by seeding the catalog, executing the query, and verifying the rows
-func (th *TestHandler) testAzureBlob(ctx context.Context, t *testing.T, testTable string) error {
+func (th *TestHandler) testAzureBlob(ctx context.Context, t *testing.T) error {
 	t.Helper()
 
 	client := requireAzurite(t)
@@ -53,25 +53,45 @@ func (th *TestHandler) testAzureBlob(ctx context.Context, t *testing.T, testTabl
 	th.ExecuteQuery(ctx, t, th.TestConfig, seed)
 
 	th.resetCatalog(t)
-	if err := testutils.UpdateSelectedStreams(th.TestConfig, th.Namespace, "", "", []string{testTable}, []string{th.ColumnToExclude}); err != nil {
+	// This sync runs with no partition regex and no filter.
+	if err := th.selectTablesWith(th.tables(), true); err != nil {
 		return fmt.Errorf("failed to clear partition regex and filter config in streams.json: %s", err)
 	}
 	syncMode := testutils.Ternary(th.Driver == string(constants.Kafka), "strict_cdc", "full_refresh").(string)
-	if err := updateStreamConfig(th.TestConfig, th.Namespace, testTable, syncMode, ""); err != nil {
+	if err := th.updateStreamsConfig(syncMode); err != nil {
 		return fmt.Errorf("failed to set sync mode %s: %s", syncMode, err)
 	}
 
-	prefix := azureParquetPrefix(th.DestinationDB, testTable)
-	if err := deleteAzureParquetPrefix(ctx, client, prefix); err != nil {
-		return fmt.Errorf("failed to reset azurite prefix %s: %w", prefix, err)
+	if err := deleteAzureParquetTables(ctx, client, th.DestinationDB, th.TableNames()); err != nil {
+		return err
 	}
 
 	if err := testutils.RunSync(ctx, t, th.TestConfig, parquetAzureDestinationFile, false); err != nil {
 		return err
 	}
 
-	th.verifyAzureParquetSync(t, testTable)
+	th.verifyAzureParquetSyncs(t, th.TableNames())
 	return nil
+}
+
+// deleteAzureParquetTables runs deleteAzureParquetPrefix on each named table's prefix and stops at
+// the first error.
+func deleteAzureParquetTables(ctx context.Context, client *azblob.Client, destDB string, tables []string) error {
+	for _, table := range tables {
+		prefix := azureParquetPrefix(destDB, table)
+		if err := deleteAzureParquetPrefix(ctx, client, prefix); err != nil {
+			return fmt.Errorf("failed to reset azurite prefix %s: %w", prefix, err)
+		}
+	}
+	return nil
+}
+
+// verifyAzureParquetSyncs runs verifyAzureParquetSync on each named table.
+func (th *TestHandler) verifyAzureParquetSyncs(t *testing.T, tables []string) {
+	t.Helper()
+	for _, table := range tables {
+		th.verifyAzureParquetSync(t, table)
+	}
 }
 
 func (th *TestHandler) verifyAzureParquetSync(t *testing.T, table string) {
