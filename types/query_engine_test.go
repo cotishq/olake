@@ -295,6 +295,23 @@ func TestMergeCatalogsKeepsImplicitNormalization(t *testing.T) {
 	}
 }
 
+func TestMergeCatalogsLeavesNormalizationUnsetWithoutOldDefault(t *testing.T) {
+	oldCatalog := &Catalog{
+		Streams:         []*ConfiguredStream{{Stream: &Stream{Name: "users", Namespace: "public", Schema: NewTypeSchema()}}},
+		SelectedStreams: map[string][]StreamMetadata{"public": {{StreamName: "users"}}},
+	}
+	newCatalog := &Catalog{
+		Streams: []*ConfiguredStream{{Stream: &Stream{
+			Name: "users", Namespace: "public", Schema: NewTypeSchema(),
+			DefaultStreamProperties: &DefaultStreamProperties{Normalization: true},
+		}}},
+		SelectedStreams: map[string][]StreamMetadata{"public": {{StreamName: "users"}}},
+	}
+
+	merged := mergeCatalogs(oldCatalog, newCatalog, nil)
+	assert.Nil(t, merged.SelectedStreams["public"][0].Normalization)
+}
+
 func TestMergeUpdateType(t *testing.T) {
 	testCases := []struct {
 		name     string
