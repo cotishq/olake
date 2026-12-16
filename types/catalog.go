@@ -317,12 +317,11 @@ func mergeCatalogs(oldCatalog, newCatalog *Catalog, available []UpdateType) *Cat
 // changed default would otherwise switch the stream silently on the next sync. Only a value that
 // would change is pinned, so an unchanged stream keeps following its default. An explicit value is
 // left alone. To cover a new defaulted property, add one check here.
-//
-// A pinned update_type then goes through mergeUpdateType like an explicit choice.
 func pinImplicitDefaults(metadata *StreamMetadata, oldStream, newStream *Stream) {
 	before := &ConfiguredStream{Stream: oldStream, StreamMetadata: *metadata}
 	after := &ConfiguredStream{Stream: newStream, StreamMetadata: *metadata}
 
+	// A pinned update_type then goes through mergeUpdateType like an explicit choice.
 	if metadata.UpdateType == nil {
 		if previous := before.GetUpdateType(); previous != after.GetUpdateType() {
 			pinned := string(previous)

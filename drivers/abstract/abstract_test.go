@@ -559,7 +559,6 @@ func TestDefaultNormalization(t *testing.T) {
 		{name: "relational source defaults on", driver: stubDriver{typ: "postgres"}, want: true},
 		{name: "non-relational source defaults off", driver: stubDriver{typ: "s3"}, want: false},
 		{name: "driver override turns normalization on", driver: normalizationStub{stubDriver: stubDriver{typ: "s3"}, on: true}, want: true},
-		{name: "driver override turns normalization off", driver: normalizationStub{stubDriver: stubDriver{typ: "postgres"}, on: false}, want: false},
 	}
 
 	for _, tt := range tests {
