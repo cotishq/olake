@@ -44,8 +44,11 @@ func classify(err error) *errs.Failure {
 const maxS3CauseDepth = 8
 
 // fromS3Error classifies an aws-sdk-go-v2 error. Service codes and HTTP statuses come from the
-// smithy chain. An unmapped code can wrap a more specific S3 error or a DNS, TLS or socket
-// failure; v1 kept that cause on OrigErr, and v2 exposes it through Unwrap.
+// smithy chain. A generated API error is a leaf: it does not implement Unwrap, so unlike v1's
+// OrigErr there is no cause beneath one. DNS, TLS and socket failures never carry an API error
+// (they sit on the request-send error) and reach the shared rules when this returns nil, or
+// through errs.Standard on the whole chain. The cause walk below only runs for an API error
+// that itself unwraps.
 func fromS3Error(err error) *errs.Failure {
 	return classifyS3(err, 0)
 }
@@ -96,8 +99,8 @@ func classifyS3(err error, depth int) *errs.Failure {
 		return nil
 	}
 
-	// A service code the map does not name. The chain still unwraps, so a canceled or
-	// unreachable cause under it keeps the more specific category.
+	// A service code the map does not name. errs.Standard walks the whole chain, so a
+	// canceled or unreachable cause beside the API error keeps the more specific category.
 	if underlying := errs.Standard(err); underlying.Category != errs.Unclassified {
 		return &underlying
 	}

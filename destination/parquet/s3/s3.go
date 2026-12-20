@@ -160,7 +160,9 @@ func (s *Store) deletePrefixBatch(ctx context.Context, prefix string) error {
 			return err
 		}
 		if len(out.Errors) > 0 {
-			return fmt.Errorf("s3 delete objects: %s", aws.ToString(out.Errors[0].Message))
+			first := out.Errors[0]
+			return fmt.Errorf("s3 delete objects: key %s failed with code %s: %s (%d more)",
+				aws.ToString(first.Key), aws.ToString(first.Code), aws.ToString(first.Message), len(out.Errors)-1)
 		}
 		return nil
 	})
@@ -220,8 +222,13 @@ func (s *Store) forEachPage(ctx context.Context, prefix string, fn func(keys []s
 			}
 		}
 		next := page.NextContinuationToken
-		if !aws.ToBool(page.IsTruncated) || next == nil || (token != nil && aws.ToString(token) == aws.ToString(next)) {
+		if !aws.ToBool(page.IsTruncated) {
 			return nil
+		}
+		// A truncated page with no new token would drop the remaining objects. AWS always sends
+		// one; a compatible service that does not should fail here instead of ending the list.
+		if next == nil || (token != nil && aws.ToString(token) == aws.ToString(next)) {
+			return fmt.Errorf("s3 list objects: truncated response without a new continuation token for prefix %s", prefix)
 		}
 		token = next
 	}
