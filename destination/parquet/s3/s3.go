@@ -67,24 +67,41 @@ type Store struct {
 	Kind     string
 }
 
+// endpointURL adds the https scheme AWS SDK v1 used when a saved config gives a
+// host without one, such as minio:9000. SDK v2 rejects a custom endpoint that is
+// not a URL.
+func endpointURL(endpoint string) string {
+	if endpoint == "" || strings.Contains(endpoint, "://") {
+		return endpoint
+	}
+	return "https://" + endpoint
+}
+
 // New creates a new AWS S3 client.
 func New(cfg Config) (*Store, error) {
+	endpoint := endpointURL(cfg.S3Endpoint)
 	client, err := s3client.NewS3Client(context.Background(), s3client.Config{
 		Region:          cfg.Region,
 		AccessKeyID:     cfg.AccessKey,
 		SecretAccessKey: cfg.SecretKey,
-		Endpoint:        cfg.S3Endpoint,
+		Endpoint:        endpoint,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create AWS S3 client: %w", err)
 	}
 	return &Store{
-		client:   client,
-		uploader: sdkUploader{inner: manager.NewUploader(client)},
-		bucket:   cfg.Bucket,
-		prefix:   strings.Trim(cfg.Prefix, "/"),
-		gcs:      strings.Contains(cfg.S3Endpoint, "googleapis.com"),
-		Kind:     "s3",
+		client: client,
+		// The uploader keeps its own checksum setting and defaults to calculating CRC32.
+		// Copy the client's, so a custom endpoint that turned checksums off stays off for
+		// multipart uploads too. R2, older MinIO and GCS reject those headers.
+		// TODO: feature/s3/manager is deprecated. Migrate uploads to feature/s3/transfermanager.
+		uploader: sdkUploader{inner: manager.NewUploader(client, func(u *manager.Uploader) {
+			u.RequestChecksumCalculation = client.Options().RequestChecksumCalculation
+		})},
+		bucket: cfg.Bucket,
+		prefix: strings.Trim(cfg.Prefix, "/"),
+		gcs:    strings.Contains(endpoint, "googleapis.com"),
+		Kind:   "s3",
 	}, nil
 }
 
@@ -202,13 +219,13 @@ func (s *Store) deletePrefixIndividually(ctx context.Context, prefix string) err
 }
 
 func (s *Store) forEachPage(ctx context.Context, prefix string, fn func(keys []string) error) error {
+	paginator := awss3.NewListObjectsV2Paginator(s.client, &awss3.ListObjectsV2Input{
+		Bucket: aws.String(s.bucket),
+		Prefix: aws.String(prefix),
+	})
 	var token *string
-	for {
-		page, err := s.client.ListObjectsV2(ctx, &awss3.ListObjectsV2Input{
-			Bucket:            aws.String(s.bucket),
-			Prefix:            aws.String(prefix),
-			ContinuationToken: token,
-		})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
 		if err != nil {
 			return err
 		}
@@ -221,17 +238,19 @@ func (s *Store) forEachPage(ctx context.Context, prefix string, fn func(keys []s
 				return err
 			}
 		}
-		next := page.NextContinuationToken
 		if !aws.ToBool(page.IsTruncated) {
-			return nil
+			continue
 		}
+		next := page.NextContinuationToken
 		// A truncated page with no new token would drop the remaining objects. AWS always sends
 		// one; a compatible service that does not should fail here instead of ending the list.
-		if next == nil || (token != nil && aws.ToString(token) == aws.ToString(next)) {
+		// The paginator stops without an error when the token is missing or empty.
+		if next == nil || aws.ToString(next) == "" || (token != nil && aws.ToString(token) == aws.ToString(next)) {
 			return fmt.Errorf("s3 list objects: truncated response without a new continuation token for prefix %s", prefix)
 		}
 		token = next
 	}
+	return nil
 }
 
 func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
